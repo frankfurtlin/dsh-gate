@@ -1,0 +1,53 @@
+{
+  "name": "dsh-gate",
+  "version": "0.3.0",
+  "private": true,
+  "description": "单用户访问网关（DSH 插件）：密码门、反向代理、原生设置、审计、限速与监控",
+  "type": "module",
+  "license": "MIT",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./client": {
+      "default": "./client.js"
+    }
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "files": [
+    "lib",
+    "scripts",
+    "deploy",
+    "cordis.patch.yml",
+    "locale",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "client.js",
+    "LICENSE"
+  ],
+  "scripts": {
+    "check": "node --check lib/index.js && node --check lib/server.js && node --check lib/auth-core.js && node --check lib/session.js && node --check lib/store.js && node --check lib/totp.js && node --check lib/proxy.js && node --check lib/login-page.js && node --check lib/config.js && node --check lib/config-file.js && node --check lib/config-schema.js && node --check lib/ratelimit.js && node --check lib/audit.js && node --check lib/notify.js && node --check lib/access-log.js && node --check lib/version.js && node --check lib/limits-store.js && node --check client.js && node --check scripts/set-password.mjs && node --check scripts/import-bcrypt.mjs && node --check scripts/setup-totp.mjs && node --check scripts/status.mjs && node --check scripts/config.mjs && node --check scripts/backup.mjs && node --check scripts/monitor.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "icon": "icon.svg",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/frankfurtlin/dsh-gate.git"
+  }
+}

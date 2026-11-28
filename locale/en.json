@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Access gate",
+    "description": "A single-user password gate in front of DSH Web, reverse-proxying to the local port 3080. The launch token is exchanged for a DSH login cookie inside the host process, so the browser never sees it and DSH itself stays unpatched across upgrades.",
+    "detail": "docs/DETAIL.md"
+  }
+}

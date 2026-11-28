@@ -1,0 +1,8 @@
+[Unit]
+Description=dsh-gate public health probe
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/dsh-gate-monitor.env
+ExecStart=/root/.nvm/versions/node/v24.21.0/bin/node /root/workspace/plugins/dsh-gate/scripts/monitor.mjs

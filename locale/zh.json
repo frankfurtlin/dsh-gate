@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "访问网关",
+    "description": "给 DSH Web 加一道单用户密码门，并把请求反向代理到本机 3080。启动 token 在宿主进程内交换成 DSH 登录 Cookie，浏览器拿不到 token；不需要修改 DSH 本体，升级 DSH 也不用重新打补丁。",
+    "detail": "docs/DETAIL.md"
+  }
+}

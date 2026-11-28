@@ -1,0 +1,9 @@
+[Unit]
+Description=dsh-gate backup (gate.json + audit/access logs)
+After=deepseek-harness.service
+Wants=deepseek-harness.service
+
+[Service]
+Type=oneshot
+ExecStart=/root/.nvm/versions/node/v24.21.0/bin/node /root/workspace/plugins/dsh-gate/scripts/backup.mjs --data-dir /root/.dsh/dsh-gate --out /root/backups/dsh-gate --keep 14
+Nice=10

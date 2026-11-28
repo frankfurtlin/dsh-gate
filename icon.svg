@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Access gate">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6b4f"/>
+      <stop offset="1" stop-color="#1c4633"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)"/>
+  <path d="M32 13 18 18.2v13.2c0 9 5.8 17.2 14 20.2 8.2-3 14-11.2 14-20.2V18.2L32 13Z" fill="#f6f5f2" fill-opacity=".14" stroke="#f6f5f2" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="32" cy="30.5" r="3.4" fill="#ffffff"/>
+  <path d="M32 33.9v6.4" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>
+</svg>
