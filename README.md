@@ -8,6 +8,13 @@
 - 设置全部在 **DSH 原生设置 → 访问网关** 里，不用额外开页面。
 - 兼容 `dsh-pocket-bridge` 的手机端鉴权，以及 App 的 `/gateway/login` 网页登录协议。
 
+## DSH 兼容性
+
+- **DSH ≤ 0.3**：通过 `connection.authenticatedUrl(baseUrl)` 获取带启动 token 的入口 URL。
+- **DSH 0.4+**：该方法已移除；改为监听 `webserver/entry-url` 事件并选取带 `token=` 的入口 URL，
+  事件尚未广播时主动 `emit` 一次兜底。启动自检在捕获入口 URL 后补测一次。
+- 两代接口都拿不到入口 URL 时，Cookie 交换失败并在健康检查的 `dshCookie` 中如实报错。
+
 ## 功能
 
 - 密码登录、CSRF 双提交、Origin 校验、失败限速（单 IP + 跨 IP 总闸，计数落盘）

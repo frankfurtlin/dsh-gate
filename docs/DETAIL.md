@@ -6,7 +6,7 @@ DSH 0.2.2 起，`dsh web` 用「启动 URL 里的一次性 token → authority �
 
 `dsh-gate` 不碰 DSH 本体：
 
-1. 用公开 Service `connection.authenticatedUrl(origin)` 取到启动 token（只存在于宿主进程内）。
+1. 取到启动 token（只存在于宿主进程内）：DSH ≤0.3 用公开 Service `connection.authenticatedUrl(origin)`；DSH 0.4+ 监听 `webserver/entry-url` 事件收集带 `token=` 的入口 URL，事件未广播时主动 `emit` 一次兜底。
 2. 在服务端向 `127.0.0.1:3080` 发一次回环请求，`Host` 伪装成公网 authority，换回 `dsh-auth-*` Cookie。
 3. 浏览器只拿到本插件的会话 Cookie；之后所有请求由本插件注入 DSH Cookie 后反代。
 

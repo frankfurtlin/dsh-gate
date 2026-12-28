@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- DSH 0.4 兼容：`connection.authenticatedUrl()` 被移除后，改为从 `webserver/entry-url`
+  事件获取带启动 token 的入口 URL（事件尚未广播时主动 `emit` 兜底），启动自检在捕获后补测一次；
+  DSH 0.2–0.3 继续走原路径。
+
 ## 0.3.0
 
 - WebSocket 升级校验 IP 白名单；按 sid 跟踪连接，退出/吊销/改密/过期会断开旧流
