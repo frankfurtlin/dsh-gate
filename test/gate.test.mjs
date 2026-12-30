@@ -20,6 +20,41 @@ async function setup(options = {}) {
   }
 }
 
+/** 保证生成的码不在当前 ±1 步有效窗口内。 */
+function wrongTotpCode(secret, now = Date.now()) {
+  // 多排除前后一步，避免测试恰好跨过 30 秒边界时误撞有效窗口。
+  const valid = new Set([-2, -1, 0, 1, 2].map((offset) => totpCode(secret, now + offset * 30_000)))
+  for (let value = 0; value < 100; value += 1) {
+    const candidate = String(value).padStart(6, '0')
+    if (!valid.has(candidate)) return candidate
+  }
+  throw new Error('无法生成窗口外的错误验证码')
+}
+
+/** 带 X-Forwarded-For 的登录表单 POST（用于测试独立 IP 的限速）。 */
+async function loginWithIp(gate, password, ip) {
+  const page = await fetch(`${gate.base}/__gate/login`, { headers: { 'x-forwarded-for': ip } })
+  const csrfPair = cookiePair(setCookies(page), 'dsh_gate_csrf')
+  if (csrfPair === undefined) throw new Error('登录页没有下发 CSRF Cookie')
+  const csrf = csrfPair.slice('dsh_gate_csrf='.length)
+  return rawPost(gate.port, '/__gate/login', {
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      cookie: csrfPair,
+      'x-forwarded-for': ip,
+    },
+    body: new URLSearchParams({ csrf, password, next: '/' }).toString(),
+  })
+}
+
+async function auditEvents(gate) {
+  const text = await readFile(path.join(gate.dataDir, 'audit.jsonl'), 'utf8')
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line))
+}
+
 function wsHandshake(port, path, cookie) {
   return new Promise((resolve, reject) => {
     const socket = net.connect(port, '127.0.0.1', () => {
@@ -263,6 +298,26 @@ test('启用 TOTP 后必须同时提交密码和验证码', async () => {
   }
 })
 
+test('TOTP 同一时间步不能重放，下一时间步可用', async () => {
+  const secret = base32Encode(Buffer.from('12345678901234567890'))
+  const { gate, close } = await setup({ totp: { secret } })
+  try {
+    const now = Date.now()
+    const code = totpCode(secret, now)
+    const first = await login(gate.base, 'test-password-123', { code })
+    assert.equal(first.response.status, 303)
+
+    const replay = await login(gate.base, 'test-password-123', { code })
+    assert.equal(replay.response.status, 401)
+    assert.equal(cookiePair(replay.cookies, 'dsh_gateway_token'), undefined)
+
+    const next = await login(gate.base, 'test-password-123', { code: totpCode(secret, now + 30_000) })
+    assert.equal(next.response.status, 303)
+  } finally {
+    await close()
+  }
+})
+
 test('TOTP 开启时口袋 App 兼容端点也要求验证码', async () => {
   const secret = base32Encode(Buffer.from('12345678901234567890'))
   const { gate, close } = await setup({ totp: { secret } })
@@ -482,17 +537,19 @@ test('原生设置 API：TOTP 绑定、验证码登录与关闭', async () => {
     const secret = (await begin.json()).secret
     assert.ok(typeof secret === 'string' && secret.length >= 16)
 
+    const now = Date.now()
     const confirm = await rawPostJson(gate.port, '/__gate/api/settings', {
       cookie,
       csrf: payload.csrf,
-      body: { action: 'totp-confirm', code: totpCode(secret, Date.now()) },
+      body: { action: 'totp-confirm', code: totpCode(secret, now) },
     })
     assert.equal(confirm.status, 200)
     const confirmed = await confirm.json()
     assert.equal(confirmed.recovery.length, 10)
 
     assert.equal((await login(gate.base, 'test-password-123')).response.status, 401)
-    const withCode = await login(gate.base, 'test-password-123', { code: totpCode(secret, Date.now()) })
+    // 确认用掉的时间步已被记录，登录必须用下一个时间步的码。
+    const withCode = await login(gate.base, 'test-password-123', { code: totpCode(secret, now + 30_000) })
     assert.equal(withCode.response.status, 303)
 
     const session2 = cookiePair(setCookies(withCode.response), 'dsh_gateway_token')
@@ -502,7 +559,7 @@ test('原生设置 API：TOTP 绑定、验证码登录与关闭', async () => {
     const disable = await rawPostJson(gate.port, '/__gate/api/settings', {
       cookie: `${session2}; ${csrfPair2}`,
       csrf: payload2.csrf,
-      body: { action: 'totp-disable', code: totpCode(secret, Date.now()) },
+      body: { action: 'totp-disable', code: confirmed.recovery[0] },
     })
     assert.equal(disable.status, 200)
     assert.equal((await login(gate.base, 'test-password-123')).response.status, 303)
@@ -591,6 +648,159 @@ test('health 只对回环直连返回详情', async () => {
     assert.deepEqual(await proxied.json(), { ok: true })
   } finally {
     await close()
+  }
+})
+
+test('health 在 trustProxy 下缺少可信 XFF 时按 fail-safe 只回 ok', async () => {
+  const { gate, close } = await setup({ trustProxy: true })
+  try {
+    const noXff = await fetch(`${gate.base}/__gate/health`)
+    assert.deepEqual(await noXff.json(), { ok: true })
+
+    const publicXff = await fetch(`${gate.base}/__gate/health`, {
+      headers: { 'x-forwarded-for': '203.0.113.9' },
+    })
+    assert.deepEqual(await publicXff.json(), { ok: true })
+
+    const mixedXff = await fetch(`${gate.base}/__gate/health`, {
+      headers: { 'x-forwarded-for': '127.0.0.1, 203.0.113.9' },
+    })
+    assert.deepEqual(await mixedXff.json(), { ok: true })
+
+    const loopbackXff = await fetch(`${gate.base}/__gate/health`, {
+      headers: { 'x-forwarded-for': '127.0.0.1' },
+    })
+    const detail = await loopbackXff.json()
+    assert.equal(detail.ok, true)
+    assert.equal(detail.configured, true)
+    assert.match(detail.upstream, /^http:\/\/127\.0\.0\.1:\d+$/u)
+  } finally {
+    await close()
+  }
+})
+
+test('登录成功清理该 IP 的失败计数并保留审计', async () => {
+  const { gate, close } = await setup({ maxFailures: 3, globalMaxFailures: 50, trustProxy: true })
+  const ip = '203.0.113.20'
+  try {
+    assert.equal((await loginWithIp(gate, 'wrong-password', ip)).status, 401)
+    assert.equal((await loginWithIp(gate, 'wrong-password', ip)).status, 401)
+    assert.equal((await loginWithIp(gate, 'test-password-123', ip)).status, 303)
+
+    assert.equal((await loginWithIp(gate, 'wrong-password', ip)).status, 401)
+    assert.equal((await loginWithIp(gate, 'wrong-password', ip)).status, 401)
+    assert.equal((await loginWithIp(gate, 'test-password-123', ip)).status, 303)
+
+    const events = await auditEvents(gate)
+    assert.ok(events.some((entry) => entry.event === 'login_success'))
+    assert.ok(events.some((entry) => entry.event === 'login_failure'))
+  } finally {
+    await close()
+  }
+})
+
+test('登录成功清理全局失败计数，避免历史失败锁死新登录', async () => {
+  const { gate, close } = await setup({ maxFailures: 50, globalMaxFailures: 3, trustProxy: true })
+  const firstIp = '203.0.113.30'
+  const secondIp = '203.0.113.31'
+  try {
+    assert.equal((await loginWithIp(gate, 'wrong-password', firstIp)).status, 401)
+    assert.equal((await loginWithIp(gate, 'wrong-password', firstIp)).status, 401)
+    assert.equal((await loginWithIp(gate, 'test-password-123', firstIp)).status, 303)
+
+    assert.equal((await loginWithIp(gate, 'wrong-password', secondIp)).status, 401)
+    assert.equal((await loginWithIp(gate, 'wrong-password', secondIp)).status, 401)
+    assert.equal((await loginWithIp(gate, 'test-password-123', secondIp)).status, 303)
+  } finally {
+    await close()
+  }
+})
+
+test('TOTP 确认与关闭失败都会触发设置限速', async () => {
+  {
+    const { gate, close } = await setup()
+    try {
+      const { response } = await login(gate.base, 'test-password-123')
+      const session = cookiePair(setCookies(response), 'dsh_gateway_token')
+      const read = await fetch(`${gate.base}/__gate/api/settings`, {
+        headers: { cookie: session, accept: 'application/json' },
+      })
+      const payload = await read.json()
+      const csrfPair = cookiePair(setCookies(read), 'dsh_gate_csrf')
+      const cookie = `${session}; ${csrfPair}`
+
+      const begin = await rawPostJson(gate.port, '/__gate/api/settings', {
+        cookie,
+        csrf: payload.csrf,
+        body: { action: 'totp-begin' },
+      })
+      const secret = (await begin.json()).secret
+      let last
+      for (let index = 0; index < 8; index += 1) {
+        last = await rawPostJson(gate.port, '/__gate/api/settings', {
+          cookie,
+          csrf: payload.csrf,
+          body: { action: 'totp-confirm', code: wrongTotpCode(secret) },
+        })
+        if (last.status === 429) break
+        assert.equal(last.status, 400)
+      }
+      assert.equal(last.status, 429)
+      assert.equal((await last.json()).error, 'rate_limited')
+
+      const blocked = await rawPostJson(gate.port, '/__gate/api/settings', {
+        cookie,
+        csrf: payload.csrf,
+        body: { action: 'totp-confirm', code: totpCode(secret, Date.now()) },
+      })
+      assert.equal(blocked.status, 429)
+
+      const events = await auditEvents(gate)
+      assert.ok(events.some((entry) => entry.event === 'totp_confirm_failed' && entry.throttled === true))
+    } finally {
+      await close()
+    }
+  }
+
+  {
+    const secret = base32Encode(Buffer.from('12345678901234567890'))
+    const { gate, close } = await setup({ totp: { secret } })
+    try {
+      const { response } = await login(gate.base, 'test-password-123', { code: totpCode(secret, Date.now()) })
+      assert.equal(response.status, 303)
+      const session = cookiePair(setCookies(response), 'dsh_gateway_token')
+      const read = await fetch(`${gate.base}/__gate/api/settings`, {
+        headers: { cookie: session, accept: 'application/json' },
+      })
+      const payload = await read.json()
+      const csrfPair = cookiePair(setCookies(read), 'dsh_gate_csrf')
+      const cookie = `${session}; ${csrfPair}`
+
+      let last
+      for (let index = 0; index < 8; index += 1) {
+        last = await rawPostJson(gate.port, '/__gate/api/settings', {
+          cookie,
+          csrf: payload.csrf,
+          body: { action: 'totp-disable', code: wrongTotpCode(secret) },
+        })
+        if (last.status === 429) break
+        assert.equal(last.status, 400)
+      }
+      assert.equal(last.status, 429)
+      assert.equal((await last.json()).error, 'rate_limited')
+
+      const blocked = await rawPostJson(gate.port, '/__gate/api/settings', {
+        cookie,
+        csrf: payload.csrf,
+        body: { action: 'totp-disable', code: totpCode(secret, Date.now()) },
+      })
+      assert.equal(blocked.status, 429)
+
+      const events = await auditEvents(gate)
+      assert.ok(events.some((entry) => entry.event === 'totp_disable_failed' && entry.throttled === true))
+    } finally {
+      await close()
+    }
   }
 })
 

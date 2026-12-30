@@ -29,10 +29,10 @@
 
 ## 认证 / 授权假设
 
-- 登录凭据是单口令（scrypt，N=16384；旧 bcrypt 在成功登录后自动升级）+ 可选 TOTP（SHA-1/6 位/30 秒、±1 步）；`/gateway/login` 的用户名字段被忽略。
+- 登录凭据是单口令（scrypt，N=16384；旧 bcrypt 在成功登录后自动升级）+ 可选 TOTP（SHA-1/6 位/30 秒、±1 步；成功使用后把命中时间步写入 `gate.json`，同一或更早时间步拒绝重放，重启后仍生效）；`/gateway/login` 的用户名字段被忽略。
 - 会话 Cookie `dsh_gateway_token`：`HttpOnly; SameSite=Lax`，HTTPS 头下才加 `Secure`；HMAC-SHA256 签名，payload 含 `iat/exp/epoch/sid/nonce`。服务端另外要求 sid 在 `gate.json` 会话表中未吊销、未过绝对寿命、未空闲超时，且 epoch 匹配。令牌不绑定 IP/UA/Host（登记表记录 IP/UA 仅用于展示/通知）。
 - CSRF：登录/退出/吊销用 Cookie+表单双提交；设置 API 用 `x-dsh-gate-csrf` 头+Cookie；登录还校验 Origin（非空且非 `null` 时 host 必须等于请求 Host）和 `Sec-Fetch-Site`（仅 `same-origin`/`none`）。`Origin: null` 被接受，安全依赖 CSRF；GET 登出只显示确认页。
-- 授权：只要会话有效，可访问 DSH 所有路径及 `/__gate/api/settings` 的改密、TOTP、退出、保存配置动作，以及会话/审计/访问日志页。`allowedIps`/`allowedIpPrefixes` 非空时对 HTTP 与 WS 先做来源校验（空 = 不限）。
+- 授权：只要会话有效，可访问 DSH 所有路径及 `/__gate/api/settings` 的改密、TOTP、退出、保存配置动作，以及会话/审计/访问日志页。改密与 TOTP 确认/关闭失败共用设置档限速（8 次/15 分钟）。`allowedIps`/`allowedIpPrefixes` 非空时对 HTTP 与 WS 先做来源校验（空 = 不限）。
 - 上游认证：假设 DSH 按启动 token 签发且按 authority 校验 `dsh-auth-*`；插件只做回环交换/注入。取 token 的两条路径都失败时，健康检查 `dshCookie` 报错，不伪造成功。
 - 代理头：`clientIp()` 信任 `X-Forwarded-For` 第一段；`secureCookie()` 只看 `X-Forwarded-Proto` 第一段；默认 `trustProxy: true`。这些假设只在 Caddy 前置且唯一入口时成立。
 
@@ -57,17 +57,17 @@
 
 ## 已知限制
 
-- 单用户：无多用户/角色/每用户隔离；知道口令并登录者拥有全部权限；IP/UA 不参与会话校验，Cookie 被盗可在吊销/过期前使用。
-- 来源判断依赖部署：`trustProxy` 默认 true；直连或代理未覆写时，攻击者可伪造 XFF/XFP 绕过单 IP 限速/白名单或让 Cookie 缺 `Secure`。`allowedIps` 为空表示不限制。
-- 限速为粗粒度失败计数（单 IP 默认 5 次/15 分钟、全局 20 次、改密尝试固定 8 次/15 分钟）；全局计数不因成功登录清零，只能等窗口过期，可能被故意打满造成全员 429；计数每 30 秒落盘，异常退出最多丢最近 30 秒；无验证码/渐进退避。已登录会话的 TOTP 绑定确认/关闭没有单独失败限速（仅有会话+CSRF）。
-- TOTP 不记录已用时间步，±1 步内同一 6 位码可重复使用（需同时知道口令）；种子明文存 `gate.json`；恢复码为无盐 SHA-256（随机、一次性）；无口令强度/泄露库检查（改密最少 8 位，脚本 <12 位仅警告）。
-- `gate.json` 泄漏 = 会话签名密钥 + 口令散列 + TOTP 种子 + 会话表，可伪造会话并离线攻击口令；会话 Cookie payload 只签名不加密（含 sid/iat/exp/epoch）。
-- CLI 改密/开关 TOTP 只递增 epoch；已建立的 WS 依赖下一次 HTTP 请求触发 epoch 检查或 60 秒清理/会话到期才断开，长期无新请求时旧 WS 可能存活到会话过期（本地设置 API 路径立即关闭所有 WS）。
-- 单进程状态：不支持多副本；多个实例共用同一数据目录会产生文件/缓存/限速不一致。
-- `/__gate/health` 详情按「无 XFF 或 XFF 全回环」判断本机探针；若 Caddy 未写 XFF，公网请求会被当成回环而拿到 upstream/版本/会话数/自检错误。
-- 代理由网关转发 Host、重建 Cookie（剥离内部 Cookie 后注入上游 Cookie）、过滤响应里的内部 `Set-Cookie`，并按需补 `X-Forwarded-For`/`-Proto`；`Forwarded`、`X-Real-IP`、`X-Forwarded-Host` 等其它头原样转给 DSH。自有路由按 `URL.pathname` 精确匹配，其余路径原样转发。上游是否信任这些头由 DSH 决定。
-- 不支持多用户审计隔离；不承诺抗 DoS/资源耗尽（上传/请求体/超时限制与登录限速存在，但非全面防护）；不防 DSH/Node/宿主/浏览器自身漏洞。
-- `DSH_GATE_PASSWORD` 等环境变量/管道传密可能留痕在 shell 历史/进程环境；文档与日志不得输出密钥。
+- 已接受（单用户设计）：无多用户/角色/每用户隔离；知道口令并登录者拥有全部权限；IP/UA 不参与会话校验，Cookie 被盗可在吊销/过期前使用。
+- 已接受（部署假设）：来源判断依赖 `trustProxy`（默认 true）；直连或代理未覆写时，攻击者可伪造 XFF/XFP 绕过单 IP 限速/白名单或让 Cookie 缺 `Secure`；`allowedIps` 为空表示不限制。要求 Caddy 覆盖 `X-Forwarded-*` 且 3083 不对外可达。
+- 已接受（粗粒度限速）：限速为失败 N 次锁 M 分钟（单 IP 默认 5 次/15 分钟、全局 20 次/15 分钟、设置档固定 8 次/15 分钟，覆盖改密与 TOTP 确认/关闭失败）；登录成功会清理该 IP 与全局失败计数，但全局闸仍可被短时间故意打满造成登录路径全员 429；计数每 30 秒落盘，异常退出最多丢最近 30 秒；无验证码/渐进退避。
+- 已接受（单机文件信任）：TOTP 已用时间步记在 `gate.json` 的 `totp.lastUsedStep`，同一或更早时间步拒绝、恢复码一次性；但 TOTP 种子明文存 `gate.json`，恢复码为无盐 SHA-256（随机、一次性），无口令强度/泄露库检查（改密最少 8 位，脚本 <12 位仅警告）。`gate.json` 0600 与 OS 账户隔离是唯一保护。
+- 已接受（本地文件信任）：`gate.json` 泄漏 = 会话签名密钥 + 口令散列 + TOTP 种子 + 会话表，可伪造会话并离线攻击口令；会话 Cookie payload 只签名不加密（含 sid/iat/exp/epoch）。
+- 已接受（本地 CLI 边界）：CLI 改密/开关 TOTP 只递增 epoch；已建立的 WS 依赖下一次 HTTP 请求触发 epoch 检查或 60 秒清理/会话到期才断开，长期无新请求时旧 WS 可能存活到会话过期（本地设置 API 路径立即关闭所有 WS）。
+- 已接受（单副本）：单进程状态，不支持多副本；多个实例共用同一数据目录会产生文件/缓存/限速不一致。
+- 已修复/已接受（本机探针约束）：`/__gate/health` 仅当 socket 为回环且 XFF 缺失（`trustProxy: false`）或 XFF 全为回环时返回详情；`trustProxy: true` 时缺少 XFF 按 fail-safe 只回 `{"ok":true}`，不再把漏写 XFF 的公网请求当成本机探针。本地运维在 `trustProxy: true` 下查看详情需显式带 `X-Forwarded-For: 127.0.0.1` 或临时关闭 `trustProxy`。
+- 已接受（上游信任边界）：代理由网关转发 Host、重建 Cookie（剥离内部 Cookie 后注入上游 Cookie）、过滤响应里的内部 `Set-Cookie`，并按需补 `X-Forwarded-For`/`-Proto`；`Forwarded`、`X-Real-IP`、`X-Forwarded-Host` 等其它头原样转给 DSH。自有路由按 `URL.pathname` 精确匹配，其余路径原样转发。上游是否信任这些头由 DSH 决定。
+- 已接受（非目标）：不支持多用户审计隔离；不承诺抗 DoS/资源耗尽（上传/请求体/超时限制与登录限速存在，但非全面防护）；不防 DSH/Node/宿主/浏览器自身漏洞。
+- 已接受（运维环境）：`DSH_GATE_PASSWORD` 等环境变量/管道传密可能留痕在 shell 历史/进程环境；文档与日志不得输出密钥。
 
 ## 更新触发条件
 

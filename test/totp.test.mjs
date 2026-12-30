@@ -8,6 +8,7 @@ import {
   otpauthUrl,
   totpCode,
   verifyTotp,
+  verifyTotpStep,
 } from '../lib/totp.js'
 
 const rfcSecret = base32Encode(Buffer.from('12345678901234567890'))
@@ -36,6 +37,16 @@ test('窗口内接受，窗口外拒绝', () => {
   assert.equal(verifyTotp(rfcSecret, code, { now: now, window: 0 }), true)
   assert.equal(verifyTotp(rfcSecret, '000000', { now }), false)
   assert.equal(verifyTotp(rfcSecret, 'not-a-code', { now }), false)
+})
+
+test('verifyTotpStep 返回命中的时间步，窗口外/非法码返回 undefined', () => {
+  const now = 1_800_000_000_000
+  const step = Math.floor(now / 1000 / 30)
+  assert.equal(verifyTotpStep(rfcSecret, totpCode(rfcSecret, now), { now }), step)
+  assert.equal(verifyTotpStep(rfcSecret, totpCode(rfcSecret, now + 30_000), { now }), step + 1)
+  assert.equal(verifyTotpStep(rfcSecret, totpCode(rfcSecret, now - 30_000), { now }), step - 1)
+  assert.equal(verifyTotpStep(rfcSecret, totpCode(rfcSecret, now + 61_000), { now }), undefined)
+  assert.equal(verifyTotpStep(rfcSecret, 'not-a-code', { now }), undefined)
 })
 
 test('Base32 往返与非法字符', () => {

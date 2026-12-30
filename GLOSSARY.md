@@ -14,9 +14,9 @@ dsh-gate 的领域语言：DSH Web 前的单用户访问网关，以及它的会
 | 网关会话（`dsh_gateway_token`） | 网关自己签发的 HMAC 会话 Cookie，是浏览器持有的唯一会话凭据，也用于手机桥兼容。 | 上游 Cookie、DSH 会话、`sessionSecret` |
 | CSRF 双提交 | 写操作要求 Cookie 与表单字段或 `x-dsh-gate-csrf` 头携带同一 CSRF 值的校验；App 兼容登录用 `dsh_csrf`。 | Origin 校验、SameSite、Bearer token |
 | 会话代数（`sessionEpoch` / epoch） | 单调递增的会话计数，写入 `gate.json` 与会话 token；退出、改密、TOTP 变更时递增，使旧会话与旧 WebSocket 失效。 | 密码版本、会话 ID、过期时间 |
-| `gate.json` | 网关数据目录下的 0600 持久状态文件：口令散列、TOTP、`sessionSecret`、会话代数、会话表与已知设备。 | 配置文件、`config.json`、口令库 |
+| `gate.json` | 网关数据目录下的 0600 持久状态文件：口令散列、TOTP（含已用时间步）、`sessionSecret`、会话代数、会话表与已知设备。 | 配置文件、`config.json`、口令库 |
 | `config.json` | 网关配置覆盖层（数据目录内，0600），仅插件启动时读取，改后需重载插件。 | `gate.json`、bundle YAML、设置页状态 |
-| 失败限速 | 对登录等失败按单 IP、全局、改密三档计数，达到阈值后锁定的机制，计数落盘 `limits.json`。 | 令牌桶、验证码、风控 |
+| 失败限速 | 对登录失败按单 IP、全局计数，对改密与 TOTP 确认/关闭失败按设置档计数，达到阈值后锁定的机制，计数落盘 `limits.json`；登录成功清理该 IP/全局计数。 | 令牌桶、验证码、风控 |
 | 手机兼容协议 | 为 dsh-pocket-bridge/App 保留的 `dsh_gateway_token`、`/gateway/login` 与 `dsh_csrf` 约定，改名称或状态码会破坏手机端。 | 遗留接口、旧版 API |
 
 ## 维护规则

@@ -101,7 +101,7 @@ systemctl enable --now dsh-gate-backup.timer dsh-gate-monitor.timer
 | `/__gate/sessions` | 会话与设备（需登录） |
 | `/__gate/audit` | 审计日志，支持 `?event=&q=&page=` |
 | `/__gate/access` | 访问日志（需开启 `accessLog`） |
-| `/__gate/health` | 公开只回 `{"ok":true}`；回环直连返回版本/会话/自检详情 |
+| `/__gate/health` | 公开只回 `{"ok":true}`；回环直连返回版本/会话/自检详情（`trustProxy: true` 时需带显式回环 `X-Forwarded-For`，缺 XFF 按 fail-safe 只回 ok） |
 | `/gateway/login` | App 网页登录兼容端点 |
 
 ## 配置项

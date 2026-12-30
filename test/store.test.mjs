@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createAuthCore } from '../lib/auth-core.js'
+import { totpCode } from '../lib/totp.js'
 import {
   createStore,
   fileMode,
@@ -133,6 +134,27 @@ test('re-import 保留 sessionSecret', async () => {
     const loaded = await loadStore(dir)
     assert.equal(loaded.sessionSecret, first.sessionSecret)
     assert.equal(second, storePath(dir))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('TOTP 已用时间步落盘，重载后仍拒绝同一码重放', async () => {
+  const dir = await tempDir()
+  try {
+    await createStore(dir, { username: 'admin', password: await hashPassword('replay-test-password') })
+    const core = createAuthCore({ dataDir: dir, log: () => {}, sessionDays: 30, idleDays: 7 })
+    await core.load()
+    const started = await core.beginTotp('DSH')
+    const now = Date.now()
+    const code = totpCode(started.secret, now)
+    assert.equal((await core.confirmTotp(code)).ok, true)
+    assert.equal(typeof (await loadStore(dir)).totp.lastUsedStep, 'number')
+
+    const reloaded = createAuthCore({ dataDir: dir, log: () => {}, sessionDays: 30, idleDays: 7 })
+    await reloaded.load()
+    assert.equal((await reloaded.verifySecondFactor(code)).ok, false, '重启后同一时间步仍应拒绝')
+    assert.equal((await reloaded.verifySecondFactor(totpCode(started.secret, now + 30_000))).ok, true)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

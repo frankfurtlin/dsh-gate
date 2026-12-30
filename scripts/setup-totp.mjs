@@ -15,7 +15,7 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { loadStore, writeStore } from '../lib/store.js'
-import { generateRecoveryCodes, generateTotpSecret, otpauthUrl, verifyTotp } from '../lib/totp.js'
+import { generateRecoveryCodes, generateTotpSecret, otpauthUrl, verifyTotpStep } from '../lib/totp.js'
 import { readPassword, resolveDataDir } from './common.mjs'
 
 const { values } = parseArgs({
@@ -73,12 +73,15 @@ const uri = otpauthUrl({ secret, issuer: values.issuer, account })
 console.log('把下面这串密钥加到你的验证器（1Password / Google Authenticator / Aegis 等）：')
 console.log(`  secret : ${secret}`)
 console.log(`  uri    : ${uri}`)
+let verifiedStep
 if (!values.yes) {
   const code = await readPassword('输入验证器当前显示的 6 位码以确认：')
-  if (!verifyTotp(secret, code)) {
+  const step = verifyTotpStep(secret, code)
+  if (step === undefined) {
     console.error('验证码不正确，未启用。')
     process.exit(1)
   }
+  verifiedStep = step
 }
 
 const recoveryClear = generateRecoveryCodes(10)
@@ -93,6 +96,7 @@ const next = {
     digits: 6,
     period: 30,
     recovery,
+    ...(verifiedStep === undefined ? {} : { lastUsedStep: verifiedStep }),
     createdAt: new Date().toISOString(),
   },
   sessionEpoch: (store.sessionEpoch ?? 0) + 1,

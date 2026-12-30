@@ -26,7 +26,7 @@
 - 未登录访问 `/` 跳 `/__gate/login`，API/XHR 返回 401；登录后首页、历史会话、终端、上传/SSE 正常。
 - 退出、改密、TOTP 变更、单设备吊销后旧 Cookie 失效，已建立的 WS 断开；重启后会话登记与限速状态按设计保留/恢复。
 - 达到阈值时返回 429/Retry-After；锁定、登录、吊销、设置变更能在审计中查到。
-- `/__gate/health` 公网只回 `{"ok":true}`；本机回环能看到 `dshCookie` 自检结果，DSH 升级导致交换失败会暴露。
+- `/__gate/health` 公网只回 `{"ok":true}`；本机回环能看到 `dshCookie` 自检结果（`trustProxy: true` 时需带显式回环 `X-Forwarded-For`，缺 XFF 按 fail-safe 只回 ok），DSH 升级导致交换失败会暴露。
 - 手机桥 `GET /` 回环核验 200，App `/gateway/login` GET/POST 状态码符合协议；口令/token/Cookie 不进日志、审计或浏览器响应。
 
 ## 取舍判据
@@ -45,4 +45,4 @@
 - 监听地址与上游都必须是回环；公网 TLS/HTTP→HTTPS、HSTS 由 Caddy 负责（配置在仓库外，实际值待确认）。
 - 状态默认在 `$DSH_HOME/dsh-gate`（默认 `~/.dsh/dsh-gate`），单进程；文件权限 0600、目录 0700。
 - 登录/管理页不执行 JS（CSP 禁脚本，仅内联样式）；DSH 设置面板依赖 `client.js` 与 DSH slots。
-- 单用户单口令；TOTP 为 SHA-1/6 位/30 秒（±1 步），恢复码一次性；`dsh-pocket-bridge`/App 协议是外部兼容约束。
+- 单用户单口令；TOTP 为 SHA-1/6 位/30 秒（±1 步，同一时间步不可重放），恢复码一次性；`dsh-pocket-bridge`/App 协议是外部兼容约束。

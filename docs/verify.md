@@ -11,7 +11,7 @@ npm run check && npm test
 
 - 单文件：`node --test test/gate.test.mjs`；只做语法检查：`npm run check`。
 - CI 等价（`.github/workflows/ci.yml`）：Node 24，`npm run check`、`npm test`，不执行 `npm install`。
-- 本次文档核对基线（2026-12-29，Node v26.15.1）：`npm run check` 通过；`npm test` 69 项全部通过。数量随测试变更，以实际输出为准。
+- 本次文档核对基线（2026-12-30，Node v26.15.1）：`npm run check` 通过；`npm test` 77 项全部通过。数量随测试变更，以实际输出为准。
 
 ## 前置环境
 
@@ -24,8 +24,8 @@ npm run check && npm test
 
 - `npm run check`：按 `package.json` 里 `scripts.check` 的清单对 lib/client/scripts 逐文件执行 `node --check`；只覆盖语法，不是 lint/类型检查/格式检查。当前清单未包含 `lib/dsh-cookie.js`，只改该文件时另跑 `node --check lib/dsh-cookie.js`（测试也会 import 它）。
 - `npm test`（`node --test test/*.test.mjs`）覆盖：
-  - 单元：TOTP（RFC 向量/窗口/恢复码）、会话 token/续期/篡改/epoch、scrypt/bcrypt/存储、限速（含落盘恢复）、`next`/Cookie 工具、CLI（改密审计/TOTP/备份/导入）。
-  - 集成（`test/gate.test.mjs`，假上游）：未登录跳转/401、登录/登出、CSRF/Origin、IP 白名单、单 IP/全局/设置限速、TOTP 登录、会话列表/单独吊销、审计/访问日志页、设置 API（改密/TOTP/退出/高级配置）、上传流、SSE、WS 升级与吊销断流、401 换 Cookie 重试、上游 Cookie 过滤、请求体 413、health 详情范围、`/gateway/login` 兼容协议。
+  - 单元：TOTP（RFC 向量/窗口/恢复码/时间步与重放落盘）、会话 token/续期/篡改/epoch、scrypt/bcrypt/存储、限速（含落盘恢复）、`next`/Cookie 工具、CLI（改密审计/TOTP/备份/导入）。
+  - 集成（`test/gate.test.mjs`，假上游）：未登录跳转/401、登录/登出、CSRF/Origin、IP 白名单、单 IP/全局/设置限速（含登录成功清计数、TOTP 确认/关闭失败限速）、TOTP 登录与重放拒绝、会话列表/单独吊销、审计/访问日志页、设置 API（改密/TOTP/退出/高级配置）、上传流、SSE、WS 升级与吊销断流、401 换 Cookie 重试、上游 Cookie 过滤、请求体 413、health 详情范围（含 trustProxy 缺 XFF fail-safe）、`/gateway/login` 兼容协议。
   - 不覆盖：真实 DSH 的 token→Cookie 交换（只用 stub）、真实浏览器渲染与原生设置面板、Caddy TLS/HSTS、真实手机 App/桥流程。
 - 基线失败处理：先确认是否由本次改动引入；不要跳过检查或改断言让它变绿。把失败命令与原始输出写入交付报告。
 
@@ -45,7 +45,7 @@ npm run check && npm test
 
 - 命令输出：`npm run check`、`npm test` 的通过数/失败详情，与改动前基线对比。
 - 手工验证：访问地址（不含凭据）、实际操作与预期/实际结果、失败状态码；UI 改动附截图或录屏（登录页、设置面板各状态、会话/审计/访问日志页、窄视口），WS/上传/SSE 可附 DevTools 或代理日志。
-- 安全相关：`node scripts/status.mjs --data-dir <测试目录> --json`（不输出 hash/密钥）与 `/__gate/health` 的本机详情（仅回环直连）；日志/截图不得出现 Cookie、token、口令、TOTP 种子或恢复码。
+- 安全相关：`node scripts/status.mjs --data-dir <测试目录> --json`（不输出 hash/密钥）与 `/__gate/health` 的本机详情（仅回环直连；`trustProxy: true` 时需显式回环 XFF）；日志/截图不得出现 Cookie、token、口令、TOTP 种子或恢复码。
 - 临时证据放临时目录，不进仓库、不提交；报告中明确哪些项目已实测、哪些未实测。
 
 ## 无法自动验证时的替代检查
